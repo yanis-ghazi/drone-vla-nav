@@ -94,3 +94,7 @@ def violates(labels, points, constraint, start=None):
         return False
     on = cells_on_path(labels, points, start)
     return bool((~np.isfinite(class_costs(constraint)[on]) & ~BLOCKED[on]).any())
+
+
+GROUPS = ["traversable", "costly", "very costly", "impassable"]
+COST_GROUP = np.select([BASE_COST == 1, BASE_COST < 10, BASE_COST == 10], [0, 1, 2], 3)

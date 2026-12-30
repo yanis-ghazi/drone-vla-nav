@@ -3,3 +3,7 @@ scipy
 pillow
 matplotlib
 pandas
+torch
+transformers
+peft
+accelerate
