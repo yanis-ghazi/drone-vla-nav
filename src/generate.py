@@ -19,6 +19,7 @@ LANDMARKS = {
     "bicycle": ([CID["bicycle"]], 3),
 }
 CONSTRAINT_PROBS = {None: 0.4, "avoid_grass": 0.3, "paved_only": 0.3}
+LANDMARK_WEIGHTS = {"car": 1.0, "tree": 1.0, "building": 1.0, "pool": 1.0, "person": 0.4, "bicycle": 0.4}
 IMG_SIZE = 512
 N_POINTS = 8
 MIN_DIST = 25
@@ -85,33 +86,44 @@ def reference_options(target, others, start):
     return opts
 
 
-def pick_constraint(labels, rng):
+def constraint_allowed(labels, constraint):
     frac = np.bincount(labels.ravel(), minlength=NUM_CLASSES) / labels.size
-    allowed = [None]
-    if frac[CID["grass"]] > 0.05:
-        allowed.append("avoid_grass")
-    if frac[PAVED].sum() > 0.1:
-        allowed.append("paved_only")
-    p = np.array([CONSTRAINT_PROBS[c] for c in allowed])
-    return allowed[rng.choice(len(allowed), p=p / p.sum())]
+    if constraint == "avoid_grass":
+        return frac[CID["grass"]] > 0.05
+    if constraint == "paved_only":
+        return frac[PAVED].sum() > 0.1
+    return True
 
 
-def sample_from_crop(labels, rng, landmarks=None, tries=20, keep_inactive=0.3):
+def draw_task(rng, keep_inactive=0.3):
+    names = list(CONSTRAINT_PROBS)
+    constraint = names[rng.choice(len(names), p=list(CONSTRAINT_PROBS.values()))]
+    return constraint, constraint is not None and rng.random() > keep_inactive
+
+
+def pick_target(targets, rng):
+    types = sorted({t["landmark"] for t in targets})
+    w = np.array([LANDMARK_WEIGHTS[t] for t in types])
+    kind = types[rng.choice(len(types), p=w / w.sum())]
+    same = [t for t in targets if t["landmark"] == kind]
+    return same[rng.integers(len(same))]
+
+
+def sample_from_crop(labels, rng, task, landmarks=None, tries=20):
+    constraint, need_active = task
     landmarks = find_landmarks(labels) if landmarks is None else landmarks
     targets = [t for t in landmarks if t["big"]]
-    if not targets:
+    if not targets or not constraint_allowed(labels, constraint):
         return None
-    constraint = pick_constraint(labels, rng)
     cost = cost_map(labels, constraint)
     passable = np.isfinite(cost)
     comp, _ = ndimage.label(passable, EIGHT)
     starts = np.argwhere(passable[3:-3, 3:-3]) + 3
-    need_active = rng.random() > keep_inactive
     if len(starts) == 0:
         return None
     for _ in range(tries):
         sy, sx = starts[rng.integers(len(starts))]
-        target = targets[rng.integers(len(targets))]
+        target = pick_target(targets, rng)
         others = [o for o in landmarks if o["landmark"] == target["landmark"] and o is not target]
         opts = reference_options(target, others, (sx, sy))
         if not opts:
@@ -183,7 +195,8 @@ def generate_for_image(img_path, mask_path, image_id, n, seed, out_dir, per_crop
     img, mask = load_pair(img_path, mask_path)
     h, w = mask.shape
     records, grids = [], []
-    for _ in range(n * 10):
+    task, misses = draw_task(rng), 0
+    for _ in range(n * 15):
         if len(records) >= n:
             break
         side = int(rng.uniform(0.55, 1.0) * min(h, w))
@@ -192,9 +205,13 @@ def generate_for_image(img_path, mask_path, image_id, n, seed, out_dir, per_crop
         landmarks = find_landmarks(labels)
         crop = Image.fromarray(img[y0:y0 + side, x0:x0 + side]).resize((IMG_SIZE, IMG_SIZE), Image.LANCZOS)
         for _ in range(per_crop):
-            s = sample_from_crop(labels, rng, landmarks)
-            if s is None or len(records) >= n:
+            s = sample_from_crop(labels, rng, task, landmarks)
+            if s is None:
+                misses += 1
+                if misses >= 10:
+                    task, misses = draw_task(rng), 0
                 break
+            task, misses = draw_task(rng), 0
             sid = f"{image_id}_{len(records):03d}"
             draw_robot(crop.copy(), s["start"]).save(os.path.join(out_dir, sid + ".jpg"), quality=92)
             s.update(id=sid, image=sid + ".jpg", source=image_id, crop=[x0, y0, side],
@@ -202,6 +219,8 @@ def generate_for_image(img_path, mask_path, image_id, n, seed, out_dir, per_crop
                      instruction_unseen=render_instruction(s["spec"], rng, unseen=True))
             records.append(s)
             grids.append(labels)
+            if len(records) >= n:
+                break
     return records, grids
 
 
