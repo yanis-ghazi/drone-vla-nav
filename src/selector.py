@@ -1,13 +1,16 @@
 import re
 
 import numpy as np
+from scipy import ndimage
 
 from .astar import astar, path_length
-from .generate import N_POINTS, waypoints
+from .generate import EIGHT, LANDMARKS, N_POINTS, waypoints
+from .instructions import OBJECT_WORDS
 from .metrics import ade, fde, reached
 from .terrain import BLOCKED, class_costs, collides, cost_map, sample_segments, violates
 
-FEATURES = ["consensus", "cost", "collision", "violation", "turn", "irregularity"]
+FEATURES = ["consensus", "box_gap", "cost", "collision", "violation", "turn", "irregularity"]
+WORD_TO_LANDMARK = {w: k for k, words in OBJECT_WORDS.items() for w in words}
 
 
 def parse_constraint(instruction):
@@ -35,7 +38,12 @@ def irregularity(points, start):
     return float(seg.std() / (seg.mean() + 1e-6))
 
 
-def features(cands, start, grid, constraint):
+def box_distance(point, box):
+    x0, y0, x1, y1 = box
+    return float(np.hypot(max(x0 - point[0], 0, point[0] - x1), max(y0 - point[1], 0, point[1] - y1)))
+
+
+def features(cands, start, grid, constraint, box=None):
     ends = np.array([c[-1] for c in cands], float)
     center = np.median(ends, axis=0)
     base = cost_map(grid)
@@ -47,6 +55,7 @@ def features(cands, start, grid, constraint):
         cost = base[cells[:, 1], cells[:, 0]]
         rows.append([
             np.linalg.norm(end - center) / 100,
+            box_distance(end, box) / 100 if box is not None else 0.0,
             float(np.where(np.isfinite(cost), cost, 0).mean()) / 10,
             float(BLOCKED[on].mean()),
             float((~allowed[on] & ~BLOCKED[on]).mean()),
@@ -56,15 +65,49 @@ def features(cands, start, grid, constraint):
     return np.array(rows)
 
 
-def select(cands, start, grid, constraint, weights):
+def select(cands, start, grid, constraint, weights, box=None):
     if len(cands) == 1:
         return 0
-    return int(np.argmin(features(cands, start, grid, constraint) @ np.asarray(weights)))
+    return int(np.argmin(features(cands, start, grid, constraint, box) @ np.asarray(weights)))
 
 
 def straight_line(start, goal, n=N_POINTS):
     t = np.arange(1, n + 1)[:, None] / n
     return np.rint(np.asarray(start) + t * (np.asarray(goal) - np.asarray(start))).astype(int)
+
+
+def qwen_box_to_grid(box):
+    return tuple(int(np.clip(v // 10, 0, 99)) for v in box)
+
+
+def plan_to_box(box, start, grid, constraint, noun=None):
+    cost = cost_map(grid, constraint)
+    sx, sy = start
+    cost[sy, sx] = min(cost[sy, sx], 1.0)
+    x0, y0, x1, y1 = box
+    target = np.zeros(grid.shape, bool)
+    target[y0:y1 + 1, x0:x1 + 1] = True
+    if noun in WORD_TO_LANDMARK:
+        obj = target & np.isin(grid, LANDMARKS[WORD_TO_LANDMARK[noun]][0])
+        if obj.sum() >= 2:
+            target = obj
+    comp, _ = ndimage.label(np.isfinite(cost), EIGHT)
+    dist = ndimage.distance_transform_edt(~target)
+    dist[comp != comp[sy, sx]] = np.inf
+    if not np.isfinite(dist).any():
+        return straight_line(start, ((x0 + x1) // 2, (y0 + y1) // 2))
+    band = np.argwhere(dist <= dist.min() + 0.5)
+    gy, gx = band[np.argmin(np.hypot(band[:, 0] - sy, band[:, 1] - sx))]
+    if (gx, gy) == (sx, sy):
+        return np.tile([gx, gy], (N_POINTS, 1))
+    path = astar(cost, (sx, sy), (int(gx), int(gy)))
+    if path is None:
+        return straight_line(start, (gx, gy))
+    traj = waypoints(path, cost)
+    if traj is None:
+        idx = np.linspace(0, len(path) - 1, N_POINTS + 1)[1:].round().astype(int)
+        traj = np.asarray(path)[idx]
+    return traj
 
 
 def astar_baseline(start, goal, grid):
