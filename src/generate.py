@@ -247,3 +247,11 @@ def load_split(out_root, split):
     with open(os.path.join(out_root, f"{split}.jsonl")) as f:
         records = [json.loads(line) for line in f]
     return records, np.load(os.path.join(out_root, f"{split}_grids.npy"))
+
+
+def target_box(rec, grid):
+    insts = [t for t in find_landmarks(grid) if t["landmark"] == rec["spec"]["landmark"] and t["big"]]
+    gx, gy = rec["goal"]
+    t = min(insts, key=lambda t: np.hypot(t["cells"][0] - gx, t["cells"][1] - gy).min())
+    xs, ys = t["cells"]
+    return int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
