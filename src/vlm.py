@@ -46,6 +46,10 @@ class NavDataset(Dataset):
     def __len__(self):
         return len(self.records)
 
+    def subset(self, idx):
+        self.records = [self.records[i] for i in idx]
+        return self
+
     def __getitem__(self, i):
         r = self.records[i]
         img = Image.open(f"{self.image_dir}/{r['image']}").convert("RGB")
