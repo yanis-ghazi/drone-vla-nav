@@ -130,8 +130,11 @@ def sample_from_crop(labels, rng, task, landmarks=None, tries=20):
             continue
         dist = ndimage.distance_transform_edt(~target["mask"])
         dist[comp != comp[sy, sx]] = np.inf
-        gy, gx = np.unravel_index(np.argmin(dist), dist.shape)
-        if dist[gy, gx] > MAX_GOAL_GAP or np.hypot(gx - sx, gy - sy) < MIN_DIST:
+        if dist.min() > MAX_GOAL_GAP:
+            continue
+        band = np.argwhere(dist <= dist.min() + 0.5)
+        gy, gx = band[np.argmin(np.hypot(band[:, 0] - sy, band[:, 1] - sx))]
+        if np.hypot(gx - sx, gy - sy) < MIN_DIST:
             continue
         path = astar(cost, (sx, sy), (gx, gy))
         if path is None:
