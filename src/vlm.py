@@ -49,7 +49,7 @@ class NavDataset(Dataset):
     def __getitem__(self, i):
         r = self.records[i]
         img = Image.open(f"{self.image_dir}/{r['image']}").convert("RGB")
-        return img, r[self.key], r["start"], format_traj(r["traj"])
+        return img, r[self.key], r["start"], r["traj"]
 
 
 class Collator:
@@ -60,8 +60,8 @@ class Collator:
     def __call__(self, batch):
         self.tok.padding_side = "right"
         texts, answer_lens = [], []
-        for _, instruction, start, answer in batch:
-            completion = f" {answer}{END}"
+        for _, instruction, start, traj in batch:
+            completion = f" {format_traj(traj)}{END}"
             texts.append(chat_prompt(self.processor, instruction, start) + completion)
             answer_lens.append(len(self.tok(completion, add_special_tokens=False).input_ids))
         enc = self.processor(text=texts, images=[[b[0]] for b in batch], return_tensors="pt", padding=True)
