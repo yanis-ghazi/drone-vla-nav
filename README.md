@@ -56,12 +56,13 @@ An earlier version of the data also had a bug: among the many cells tied at the 
 | VLM waypoints | 6.2 % | 2.8 % | 52.5 % | 47.5 % | 22.0 |
 | **VLM box + A\*** | **63.5 %** | **42.2 %** | 31.8 % | **13.9 %** | 11.3 |
 | Best of 5 answers + selector | 61.0 % | 40.2 % | 32.2 % | 15.2 % | 11.6 |
-| **VLM box + A\*, safer map** | 58.5 % | **48.5 %** | **13.0 %** | 14.6 % | 12.6 |
+| **VLM box + A\*, safer map** | 60.2 % | **48.5 %** | **16.8 %** | **12.7 %** | 12.2 |
 
 - Grounding the instruction with the VLM and planning on the predicted map is ten times better than letting the model write the waypoints.
 - The instruction matters for the constraint: 13.9 % violations against 53.8 % for A* that knows the goal but not the instruction.
 - With the original map most failures were collisions, and they came from the map itself: A* with the true goal also collides in 20 % of cases on it (val mIoU 0.58, cost group correct on 94 % of grid cells).
-- The safer map (notebook 03b) marks a pixel as an obstacle when SegFormer gives the obstacle classes at least 35 % probability, blocks a cell with fewer obstacle pixels and inflates obstacles by one cell. The three settings were picked on validation. On test, collisions drop from 31.8 % to 13.0 % and safe success goes from 42.2 % to 48.5 %. The price is a few goals that end up inside the inflated area, so the robot stops slightly further away (reached 58.5 % instead of 63.5 %). The true-goal A* baseline is not comparable on this map for the same reason: its goal often falls inside an inflated cell and it falls back to a straight line.
+- The safer map (notebook 03b) marks a pixel as an obstacle when SegFormer gives the obstacle classes at least 20 % probability, and cells next to an obstacle get an extra cost in A*. The margin is not blocked, so goals right next to an object stay reachable. Settings were picked on validation. On test, collisions drop from 31.8 % to 16.8 % and safe success goes from 42.2 % to 48.5 %, for 3 points of reached goals. With the same map, A* given the true goal reaches 64.8 % safe success, so the gap left to close is mostly in picking the right target.
+- A first version blocked the margin instead. It gave the same safe success on test with fewer collisions (13.0 %) but lost more goals (58.5 % reached), because the approach point ended up inside the inflated area. Most remaining collisions happen in the last step, where the predicted edge of the object is off by a cell or two.
 - The selector does not beat the first answer on test. Its weights, tuned on validation, reach 37 % safe success there against 25.5 % with uniform weights and 39.5 % for an oracle pick, but the sampled answers mostly agree on the same box, so there is little to choose from.
 
 Robustness of VLM box + A*:
