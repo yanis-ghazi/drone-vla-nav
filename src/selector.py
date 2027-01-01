@@ -7,7 +7,7 @@ from .astar import astar, path_length
 from .generate import EIGHT, LANDMARKS, N_POINTS, waypoints
 from .instructions import OBJECT_WORDS
 from .metrics import ade, fde, reached
-from .terrain import BLOCKED, CID, class_costs, collides, cost_map, inflate, sample_segments, violates
+from .terrain import BLOCKED, CID, class_costs, collides, cost_map, sample_segments, violates
 
 FEATURES = ["consensus", "box_gap", "cost", "collision", "violation", "turn", "irregularity"]
 WORD_TO_LANDMARK = {w: k for k, words in OBJECT_WORDS.items() for w in words}
@@ -32,9 +32,25 @@ def clear_marker(grid, start, r=3):
     return out
 
 
-def safe_grid(grid, start, radius, keep_r=4):
+def margin_cost(grid, constraint, start, margin=0, penalty=20.0, keep_r=4):
+    cost = cost_map(grid, constraint)
+    free = np.isfinite(cost)
     yy, xx = np.mgrid[:grid.shape[0], :grid.shape[1]]
-    return inflate(clear_marker(grid, start), radius, np.hypot(xx - start[0], yy - start[1]) <= keep_r)
+    near = free & (ndimage.distance_transform_edt(free) <= margin) & (np.hypot(xx - start[0], yy - start[1]) > keep_r)
+    cost[near] += penalty
+    return cost, near
+
+
+def path_to_traj(path, cost, near):
+    check = cost.copy()
+    check[near] = np.inf
+    p = np.asarray(path)
+    check[p[:, 1], p[:, 0]] = cost[p[:, 1], p[:, 0]]
+    traj = waypoints(path, check)
+    if traj is None:
+        idx = np.linspace(0, len(path) - 1, N_POINTS + 1)[1:].round().astype(int)
+        traj = p[idx]
+    return traj
 
 
 def max_turn(points, start):
@@ -95,8 +111,8 @@ def qwen_box_to_grid(box):
     return tuple(int(np.clip(v // 10, 0, 99)) for v in box)
 
 
-def plan_to_box(box, start, grid, constraint, noun=None):
-    cost = cost_map(grid, constraint)
+def plan_to_box(box, start, grid, constraint, noun=None, margin=0, penalty=20.0):
+    cost, near = margin_cost(grid, constraint, start, margin, penalty)
     sx, sy = start
     cost[sy, sx] = min(cost[sy, sx], 1.0)
     x0, y0, x1, y1 = box
@@ -118,23 +134,15 @@ def plan_to_box(box, start, grid, constraint, noun=None):
     path = astar(cost, (sx, sy), (int(gx), int(gy)))
     if path is None:
         return straight_line(start, (gx, gy))
-    traj = waypoints(path, cost)
-    if traj is None:
-        idx = np.linspace(0, len(path) - 1, N_POINTS + 1)[1:].round().astype(int)
-        traj = np.asarray(path)[idx]
-    return traj
+    return path_to_traj(path, cost, near)
 
 
-def astar_baseline(start, goal, grid):
-    cost = cost_map(grid)
+def astar_baseline(start, goal, grid, margin=0, penalty=20.0):
+    cost, near = margin_cost(grid, None, start, margin, penalty)
     path = astar(cost, tuple(start), tuple(goal))
     if path is None:
         return straight_line(start, goal)
-    traj = waypoints(path, cost)
-    if traj is None:
-        idx = np.linspace(0, len(path) - 1, N_POINTS + 1)[1:].round().astype(int)
-        traj = np.asarray(path)[idx]
-    return traj
+    return path_to_traj(path, cost, near)
 
 
 def evaluate(traj, rec, gt_grid, radius=5):

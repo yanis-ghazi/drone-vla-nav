@@ -49,19 +49,6 @@ def grid_labels(mask, n=GRID, k=5, block_frac=0.3, thin_frac=0.12):
     return labels.reshape(n, n).astype(np.uint8)
 
 
-def inflate(labels, radius, keep=None):
-    if radius <= 0:
-        return labels
-    blocked = BLOCKED[labels]
-    dist, (iy, ix) = ndimage.distance_transform_edt(~blocked, return_indices=True)
-    grow = (dist > 0) & (dist <= radius)
-    if keep is not None:
-        grow &= ~keep
-    out = labels.copy()
-    out[grow] = labels[iy[grow], ix[grow]]
-    return out
-
-
 def class_costs(constraint=None):
     c = BASE_COST.copy()
     if constraint == "avoid_grass":
