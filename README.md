@@ -56,10 +56,12 @@ An earlier version of the data also had a bug: among the many cells tied at the 
 | VLM waypoints | 6.2 % | 2.8 % | 52.5 % | 47.5 % | 22.0 |
 | **VLM box + A\*** | **63.5 %** | **42.2 %** | 31.8 % | **13.9 %** | 11.3 |
 | Best of 5 answers + selector | 61.0 % | 40.2 % | 32.2 % | 15.2 % | 11.6 |
+| **VLM box + A\*, safer map** | 58.5 % | **48.5 %** | **13.0 %** | 14.6 % | 12.6 |
 
 - Grounding the instruction with the VLM and planning on the predicted map is ten times better than letting the model write the waypoints.
 - The instruction matters for the constraint: 13.9 % violations against 53.8 % for A* that knows the goal but not the instruction.
-- Most remaining failures are collisions, and they come from the traversability map: A* with the true goal also collides in 20 % of cases on the SegFormer map (val mIoU 0.58, cost group correct on 94 % of grid cells). Failures of the selected trajectory split into 105 collisions, 85 wrong targets, 40 stops short of the goal and 9 constraint violations.
+- With the original map most failures were collisions, and they came from the map itself: A* with the true goal also collides in 20 % of cases on it (val mIoU 0.58, cost group correct on 94 % of grid cells).
+- The safer map (notebook 03b) marks a pixel as an obstacle when SegFormer gives the obstacle classes at least 35 % probability, blocks a cell with fewer obstacle pixels and inflates obstacles by one cell. The three settings were picked on validation. On test, collisions drop from 31.8 % to 13.0 % and safe success goes from 42.2 % to 48.5 %. The price is a few goals that end up inside the inflated area, so the robot stops slightly further away (reached 58.5 % instead of 63.5 %). The true-goal A* baseline is not comparable on this map for the same reason: its goal often falls inside an inflated cell and it falls back to a straight line.
 - The selector does not beat the first answer on test. Its weights, tuned on validation, reach 37 % safe success there against 25.5 % with uniform weights and 39.5 % for an oracle pick, but the sampled answers mostly agree on the same box, so there is little to choose from.
 
 Robustness of VLM box + A*:
@@ -91,7 +93,7 @@ Failure cases, from left to right: wrong target, collision, constraint violated,
 
 ## With more time
 
-- Make the map safer: a larger SegFormer, training crops that include the robot marker, and obstacle inflation tuned for the predicted map.
+- Go further on the map: a larger SegFormer, training crops that include the robot marker, and an approach point chosen outside the inflated area so safety does not cost reached goals.
 - Train the VLM on the full set and evaluate the whole test split. More diverse candidates (different boxes, not only different samples) would give the selector something to work with.
 - Replace the text action head with a diffusion or flow-matching head on top of the VLM features, as in π0 or SmolVLA, and train with LeRobot.
 - Close the loop in ROS2 / Gazebo: a node that takes the drone image and the instruction and publishes a `nav_msgs/Path`, re-planning as the robot moves.
@@ -116,6 +118,7 @@ notebooks/
   02b_qwen2vl_finetuning.ipynb   Qwen2-VL-2B
   02c_grounding_probe.ipynb
   03_selection_evaluation.ipynb
+  03b_safer_map.ipynb
 ```
 
 The notebooks run on Kaggle in this order. Each one takes the outputs of the previous ones as inputs and clones this repository for the code.
