@@ -74,6 +74,14 @@ Robustness of VLM box + A*:
 
 Rewording and lighting changes cost little. Blur breaks both the grounding and the segmentation.
 
+Candidate trajectories in grey, selected one in orange, A* reference dashed in white, consensus box in cyan:
+
+![best of K](figures/best_of_k.png)
+
+Failure cases, from left to right: wrong target, collision, constraint violated, stopped short.
+
+![failures](figures/failures.png)
+
 ## Limitations
 
 - Synthetic task on real images: instructions come from templates and references from A*, not from human demonstrations.
