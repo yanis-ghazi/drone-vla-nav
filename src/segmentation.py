@@ -4,7 +4,7 @@ import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import Dataset
 
-from .terrain import NUM_CLASSES, grid_labels
+from .terrain import BLOCKED, NUM_CLASSES, grid_labels
 
 MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
 STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
@@ -43,19 +43,25 @@ class CropDataset(Dataset):
 
 
 @torch.no_grad()
-def predict_masks(model, images, device="cuda", batch_size=16):
+def predict_masks(model, images, device="cuda", batch_size=16, tau=None):
     out = []
     for i in range(0, len(images), batch_size):
         x = normalize(images[i:i + batch_size]).to(device)
         with torch.autocast(device_type="cuda", dtype=torch.float16, enabled=device == "cuda"):
             logits = model(pixel_values=x).logits
         logits = F.interpolate(logits.float(), size=x.shape[-2:], mode="bilinear", align_corners=False)
-        out.append(logits.argmax(1).cpu().numpy().astype(np.uint8))
+        labels = logits.argmax(1)
+        if tau is not None:
+            blocked = torch.as_tensor(BLOCKED, device=logits.device)
+            p = logits.softmax(1)
+            risky = (p[:, blocked].sum(1) >= tau) & ~blocked[labels]
+            labels = torch.where(risky, logits.masked_fill(~blocked.view(1, -1, 1, 1), -1e4).argmax(1), labels)
+        out.append(labels.cpu().numpy().astype(np.uint8))
     return np.concatenate(out)
 
 
-def predict_grids(model, images, device="cuda"):
-    return np.stack([grid_labels(m) for m in predict_masks(model, images, device)])
+def predict_grids(model, images, device="cuda", tau=None, **grid_kw):
+    return np.stack([grid_labels(m, **grid_kw) for m in predict_masks(model, images, device, tau=tau)])
 
 
 def confusion(pred, gt, n=NUM_CLASSES):

@@ -7,7 +7,7 @@ from .astar import astar, path_length
 from .generate import EIGHT, LANDMARKS, N_POINTS, waypoints
 from .instructions import OBJECT_WORDS
 from .metrics import ade, fde, reached
-from .terrain import BLOCKED, CID, class_costs, collides, cost_map, sample_segments, violates
+from .terrain import BLOCKED, CID, class_costs, collides, cost_map, inflate, sample_segments, violates
 
 FEATURES = ["consensus", "box_gap", "cost", "collision", "violation", "turn", "irregularity"]
 WORD_TO_LANDMARK = {w: k for k, words in OBJECT_WORDS.items() for w in words}
@@ -30,6 +30,11 @@ def clear_marker(grid, start, r=3):
     out = grid.copy()
     out[d <= r] = np.bincount(ring).argmax() if len(ring) else CID["paved-area"]
     return out
+
+
+def safe_grid(grid, start, radius, keep_r=4):
+    yy, xx = np.mgrid[:grid.shape[0], :grid.shape[1]]
+    return inflate(clear_marker(grid, start), radius, np.hypot(xx - start[0], yy - start[1]) <= keep_r)
 
 
 def max_turn(points, start):
